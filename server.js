@@ -12,14 +12,37 @@ app.get("/", (req, res) => {
   res.send("WebRTC Signaling Server Running");
 });
 
+// Quick browser check: visit https://onrender.com to see active rooms & sockets
+app.get("/status", (req, res) => {
+  const rooms = {};
+  for (const [roomName, sockets] of io.sockets.adapter.rooms.entries()) {
+    // Filter out default individual socket rooms
+    if (!sockets.has(roomName)) {
+      rooms[roomName] = Array.from(sockets);
+    }
+  }
+  res.json({
+    totalConnected: io.engine.clientsCount,
+    activeRooms: rooms
+  });
+});
+
 io.on("connection", (socket) => {
-  console.log("Client connected:", socket.id);
+  console.log(`[CONNECT] Client connected: ${socket.id} | Total online: ${io.engine.clientsCount}`);
+
+  // Logs EVERY event sent by any client, even if the event name differs from "join-room"
+  socket.onAny((eventName, ...args) => {
+    const preview = JSON.stringify(args).slice(0, 150);
+    console.log(`[EVENT] Socket ${socket.id} -> "${eventName}": ${preview}`);
+  });
 
   socket.on("join-room", (roomId) => {
     const cleanRoom = typeof roomId === "object" ? (roomId.roomId || roomId.room) : roomId;
     socket.join(cleanRoom);
     socket.currentRoom = cleanRoom;
-    console.log(`Socket ${socket.id} joined room: [${cleanRoom}]`);
+
+    const roomCount = io.sockets.adapter.rooms.get(cleanRoom)?.size || 1;
+    console.log(`[JOIN] Socket ${socket.id} joined room: [${cleanRoom}] (Users in room: ${roomCount})`);
   });
 
   socket.on("command", (data) => {
@@ -50,8 +73,8 @@ io.on("connection", (socket) => {
     if (targetRoom) socket.to(targetRoom).emit("ice-candidate", candidate);
   });
 
-  socket.on("disconnect", () => {
-    console.log("Client disconnected:", socket.id);
+  socket.on("disconnect", (reason) => {
+    console.log(`[DISCONNECT] Client disconnected: ${socket.id} (${reason}) | Room: [${socket.currentRoom || "NONE"}]`);
   });
 });
 
