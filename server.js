@@ -30,7 +30,7 @@ app.get("/status", (req, res) => {
 io.on("connection", (socket) => {
   console.log(`[CONNECT] Client connected: ${socket.id} | Total online: ${io.engine.clientsCount}`);
 
-  // Logs EVERY event sent by any client, even if the event name differs from "join-room"
+  // Logs EVERY event sent by any client
   socket.onAny((eventName, ...args) => {
     const preview = JSON.stringify(args).slice(0, 150);
     console.log(`[EVENT] Socket ${socket.id} -> "${eventName}": ${preview}`);
@@ -43,6 +43,12 @@ io.on("connection", (socket) => {
 
     const roomCount = io.sockets.adapter.rooms.get(cleanRoom)?.size || 1;
     console.log(`[JOIN] Socket ${socket.id} joined room: [${cleanRoom}] (Users in room: ${roomCount})`);
+
+    // Notify any existing peer in the room (e.g., Parent) that the Child just came online
+    socket.to(cleanRoom).emit("peer-joined", socket.id);
+
+    // Tell the newly joined socket (e.g., Parent) if another peer is already in the room
+    socket.emit("room-status", { online: roomCount > 1, count: roomCount });
   });
 
   socket.on("command", (data) => {
@@ -75,6 +81,12 @@ io.on("connection", (socket) => {
 
   socket.on("disconnect", (reason) => {
     console.log(`[DISCONNECT] Client disconnected: ${socket.id} (${reason}) | Room: [${socket.currentRoom || "NONE"}]`);
+    if (socket.currentRoom) {
+      const remainingCount = io.sockets.adapter.rooms.get(socket.currentRoom)?.size || 0;
+      if (remainingCount <= 1) {
+        socket.to(socket.currentRoom).emit("peer-left", socket.id);
+      }
+    }
   });
 });
 
